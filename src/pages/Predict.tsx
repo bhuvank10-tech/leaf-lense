@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { detectStress } from "@/lib/stress-logic";
 import { Upload, Leaf, Loader2, Thermometer, Droplets, FlaskConical, Sprout } from "lucide-react";
@@ -12,6 +13,7 @@ import { Upload, Leaf, Loader2, Thermometer, Droplets, FlaskConical, Sprout } fr
 const Predict = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { tr, language } = useLanguage();
 
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -42,7 +44,7 @@ const Predict = () => {
 
   const handleSubmit = async () => {
     if (!image) {
-      toast({ title: "No image", description: "Please upload a plant image.", variant: "destructive" });
+      toast({ title: tr.noImage, description: tr.noImageDesc, variant: "destructive" });
       return;
     }
 
@@ -52,14 +54,13 @@ const Predict = () => {
     const ph = parseFloat(phLevel);
 
     if ([temp, hum, moist, ph].some(isNaN)) {
-      toast({ title: "Missing data", description: "Please fill in all environmental inputs.", variant: "destructive" });
+      toast({ title: tr.missingData, description: tr.missingDataDesc, variant: "destructive" });
       return;
     }
 
     setLoading(true);
 
     try {
-      // Convert image to base64
       const reader = new FileReader();
       const base64 = await new Promise<string>((resolve, reject) => {
         reader.onload = () => resolve((reader.result as string).split(",")[1]);
@@ -67,17 +68,25 @@ const Predict = () => {
         reader.readAsDataURL(image);
       });
 
+      // Identify plant
       const { data, error } = await supabase.functions.invoke("identify-plant", {
-        body: {
-          imageBase64: base64,
-          imageName: image.name,
-        },
+        body: { imageBase64: base64, imageName: image.name },
       });
-
       if (error) throw error;
       if (!data?.plant) throw new Error("No plant identified");
 
-      const stressResult = detectStress({ temperature: temp, humidity: hum, soilMoisture: moist, phLevel: ph });
+      const envData = { temperature: temp, humidity: hum, soilMoisture: moist, phLevel: ph };
+      const stressResult = detectStress(envData);
+
+      // Get AI advice
+      const { data: adviceData } = await supabase.functions.invoke("analyze-plant", {
+        body: {
+          imageBase64: base64,
+          plantName: data.plant,
+          environmentalData: envData,
+          language,
+        },
+      });
 
       navigate("/results", {
         state: {
@@ -86,13 +95,14 @@ const Predict = () => {
           stress: stressResult.stress,
           severity: stressResult.severity,
           solution: stressResult.solution,
-          environmentalData: { temperature: temp, humidity: hum, soilMoisture: moist, phLevel: ph },
+          environmentalData: envData,
+          aiAdvice: adviceData?.advice || null,
         },
       });
     } catch (err: any) {
       console.error("Prediction error:", err);
       toast({
-        title: "Analysis failed",
+        title: tr.analysisFailed,
         description: err.message || "Could not identify the plant. Please try again.",
         variant: "destructive",
       });
@@ -102,18 +112,17 @@ const Predict = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background px-4 py-8">
+    <div className="min-h-screen bg-background px-4 py-14">
       <div className="mx-auto max-w-lg">
         <button onClick={() => navigate("/")} className="mb-6 flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
           <Leaf className="h-5 w-5 text-primary" />
-          <span className="font-semibold text-foreground">Plant Stress Predictor</span>
+          <span className="font-semibold text-foreground">{tr.appTitle}</span>
         </button>
 
-        {/* Image Upload */}
         <Card className="mb-6">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <Upload className="h-5 w-5 text-primary" /> Upload Plant Image
+              <Upload className="h-5 w-5 text-primary" /> {tr.uploadImage}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -128,7 +137,7 @@ const Predict = () => {
               ) : (
                 <>
                   <Sprout className="mb-3 h-10 w-10 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">Drag & drop or click to upload</p>
+                  <p className="text-sm text-muted-foreground">{tr.dragDrop}</p>
                 </>
               )}
             </div>
@@ -142,17 +151,16 @@ const Predict = () => {
           </CardContent>
         </Card>
 
-        {/* Environmental Inputs */}
         <Card className="mb-6">
           <CardHeader>
-            <CardTitle className="text-lg">Environmental Data</CardTitle>
+            <CardTitle className="text-lg">{tr.envData}</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-4">
             {[
-              { label: "Temperature (°C)", icon: Thermometer, value: temperature, set: setTemperature, placeholder: "e.g. 28" },
-              { label: "Humidity (%)", icon: Droplets, value: humidity, set: setHumidity, placeholder: "e.g. 65" },
-              { label: "Soil Moisture (%)", icon: Droplets, value: soilMoisture, set: setSoilMoisture, placeholder: "e.g. 40" },
-              { label: "pH Level", icon: FlaskConical, value: phLevel, set: setPhLevel, placeholder: "e.g. 6.5" },
+              { label: tr.tempLabel, icon: Thermometer, value: temperature, set: setTemperature, placeholder: "e.g. 28" },
+              { label: tr.humidityLabel, icon: Droplets, value: humidity, set: setHumidity, placeholder: "e.g. 65" },
+              { label: tr.soilLabel, icon: Droplets, value: soilMoisture, set: setSoilMoisture, placeholder: "e.g. 40" },
+              { label: tr.phLabel, icon: FlaskConical, value: phLevel, set: setPhLevel, placeholder: "e.g. 6.5" },
             ].map(({ label, icon: Icon, value, set, placeholder }) => (
               <div key={label} className="space-y-1.5">
                 <Label className="flex items-center gap-1.5 text-xs">
@@ -179,12 +187,12 @@ const Predict = () => {
           {loading ? (
             <>
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              Analyzing...
+              {tr.analyzing}
             </>
           ) : (
             <>
               <Leaf className="mr-2 h-5 w-5" />
-              Analyze Plant
+              {tr.analyzePlant}
             </>
           )}
         </Button>
